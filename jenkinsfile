@@ -1,0 +1,136 @@
+pipeline {
+    agent any
+
+    environment {
+        GIT_REPO = 'https://github.com/jeevitha98/Jenkinsandjava.git'
+        AWS_REGION = 'ap-south-1'
+        ECR_REPO_NAME = 'my-project-1'
+        ECR_PUBLIC_REPO_URI = 'public.ecr.aws/u9z1m7h5/my-project-1'
+        IMAGE_TAG = 'latest'
+        AWS_ACCOUNT_ID = '184495926750'
+        IMAGE_URI = "${ECR_PUBLIC_REPO_URI}:${IMAGE_TAG}"
+        EKS_CLUSTER = 'jh-eks-cluster1'
+		AWS_ACCESS_KEY_ID = credentials('aws-access-key')
+        AWS_SECRET_ACCESS_KEY = credentials('aws-secret-access-key')
+    }
+
+    stages {
+        stage('Install AWS CLI') {
+            steps {
+                script {
+                    sh '''
+                        set -e
+                        echo "Installing AWS CLI..."
+                        sudo yum install -y unzip curl
+
+                        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+                        rm -rf aws
+                        unzip -q awscliv2.zip
+                        sudo ./aws/install --update
+                        aws --version
+						aws sts get-caller-identity
+
+                    '''
+                }
+            }
+        }
+
+        stage('Clone Repository') {
+            steps {
+                git url: "${GIT_REPO}", branch: 'main'
+            }
+        }
+		
+        stage('Build') {
+            steps {
+                script {
+                    sh '''
+                        echo "Building Java application..."
+                        mvn clean -B -Denforcer.skip=true package
+                    '''
+                }
+            }
+        }
+
+		stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('sonarqube') {
+                    sh '''
+                        mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                          -Dsonar.organization=jeevitha98 \
+                          -Dsonar.projectKey=jeevitha98_Jenkinsandjava \
+                          -Denforcer.skip=true
+                    '''
+                }
+            }
+        }	
+
+        stage('Login to AWS ECR') {
+            steps {
+                script {
+                    sh '''
+                        echo "Logging into AWS ECR..."
+                        aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
+                    '''
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    sh '''
+                        echo "Building Docker image..."
+                        docker build --network=host -t ${IMAGE_URI} .
+                    '''
+                }
+            }
+        }
+        
+        stage('Trivy Scan') {
+            steps {
+                sh '''
+                    echo "Scanning image with Trivy..."
+                    trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_URI}
+                '''
+            }
+        }
+
+        stage('Push Docker Image to ECR') {
+            steps {
+                script {
+                    sh '''
+                        echo "Pushing Docker image to ECR..."
+                        docker push ${IMAGE_URI}
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to EKS') {
+            steps {
+                script {
+                    sh '''
+                        echo "Updating kubeconfig..."
+                        mkdir -p /home/ec2-user/.kube
+                        aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER --kubeconfig /home/ec2-user/.kube/config
+                        export KUBECONFIG=/home/ec2-user/.kube/config
+
+                        echo "Applying Kubernetes manifests..."
+                        kubectl apply -f deploymentjava.yaml --validate=false
+                        kubectl apply -f servicelb.yaml --validate=false
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Docker image pushed to ECR successfully and deployed."
+        }
+        failure {
+            echo "Pipeline failed."
+        }
+    }
+}
