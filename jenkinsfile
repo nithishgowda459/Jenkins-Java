@@ -2,14 +2,14 @@ pipeline {
     agent any
 
     environment {
-        GIT_REPO = 'https://github.com/jeevitha98/Jenkinsandjava.git'
+        GIT_REPO = 'https://github.com/nithishgowda459/Jenkinsandjava.git'
         AWS_REGION = 'ap-south-1'
-        ECR_REPO_NAME = 'my-project-1'
-        ECR_PUBLIC_REPO_URI = 'public.ecr.aws/u9z1m7h5/my-project-1'
+        ECR_REPO_NAME = 'java-jenkins'
+        ECR_PUBLIC_REPO_URI = 'public.ecr.aws/u9k2w8s2/java-jenkins'
         IMAGE_TAG = 'latest'
-        AWS_ACCOUNT_ID = '184495926750'
+        AWS_ACCOUNT_ID = '757211052281'
         IMAGE_URI = "${ECR_PUBLIC_REPO_URI}:${IMAGE_TAG}"
-        EKS_CLUSTER = 'jh-eks-cluster1'
+        EKS_CLUSTER = 'my-eks-cluster'
 		AWS_ACCESS_KEY_ID = credentials('aws-access-key')
         AWS_SECRET_ACCESS_KEY = credentials('aws-secret-access-key')
     }
@@ -57,8 +57,8 @@ pipeline {
                 withSonarQubeEnv('sonarqube') {
                     sh '''
                         mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                          -Dsonar.organization=jeevitha98 \
-                          -Dsonar.projectKey=jeevitha98_Jenkinsandjava \
+                          -Dsonar.organization=nithishgowda459 \
+                          -Dsonar.projectKey=nithishgowda459_Jenkins-Java \
                           -Denforcer.skip=true
                     '''
                 }
