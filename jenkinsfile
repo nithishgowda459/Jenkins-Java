@@ -9,32 +9,32 @@ pipeline {
         IMAGE_TAG = 'latest'
         AWS_ACCOUNT_ID = '757211052281'
         IMAGE_URI = "${ECR_PUBLIC_REPO_URI}:${IMAGE_TAG}"
-        EKS_CLUSTER = 'my-eks-cluster'
-		AWS_ACCESS_KEY_ID = credentials('aws-access-key')
-        AWS_SECRET_ACCESS_KEY = credentials('aws-secret-access-key')
+        EKS_CLUSTER = 'ng-eks-cluster'
     }
 
     stages {
-        stage('Install AWS CLI') {
+        stage('Check AWS CLI') {
             steps {
-                script {
-                    sh '''
-                        set -e
-                        echo "Installing AWS CLI..."
-                        sudo yum install -y unzip curl
-
-                        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-                        rm -rf aws
-                        unzip -q awscliv2.zip
-                        sudo ./aws/install --update
-                        aws --version
-						aws sts get-caller-identity
-
-                    '''
-                }
+                sh '''
+                    echo "Checking AWS CLI..."
+                    aws --version
+                '''
             }
+         }
+             stage('Configure AWS Credentials') {
+    steps {
+        script {
+            sh '''
+            echo "Setting up AWS credentials for Jenkins..."
+            mkdir -p /var/lib/jenkins/.aws
+            echo "[default]" > /var/lib/jenkins/.aws/credentials
+            echo "aws_access_key_id=AKIA3ATKLXD476STWSY7" >> /var/lib/jenkins/.aws/credentials
+            echo "aws_secret_access_key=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" >> /var/lib/jenkins/.aws/credentials
+            chown -R jenkins:jenkins /var/lib/jenkins/.aws
+            '''
         }
-
+    }
+}  
         stage('Clone Repository') {
             steps {
                 git url: "${GIT_REPO}", branch: 'main'
@@ -90,6 +90,7 @@ pipeline {
         stage('Trivy Scan') {
             steps {
                 sh '''
+                    export TMPDIR=/var/lib/jenkins/trivy-tmp            
                     echo "Scanning image with Trivy..."
                     trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_URI}
                 '''
@@ -111,14 +112,17 @@ pipeline {
             steps {
                 script {
                     sh '''
+                    
                         echo "Updating kubeconfig..."
-                        mkdir -p /home/ec2-user/.kube
-                        aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER --kubeconfig /home/ec2-user/.kube/config
-                        export KUBECONFIG=/home/ec2-user/.kube/config
-
+                        mkdir -p /var/lib/jenkins/.kube
+                        aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER --kubeconfig /var/lib/jenkins/.kube/config
+                        export KUBECONFIG=/var/lib/jenkins/.kube/config
+                        
+                        echo "Checking YAML files..."
+                        find . -type f \( -name "*.yaml" -o -name "*.yml" \) 
                         echo "Applying Kubernetes manifests..."
-                        kubectl apply -f deploymentjava.yaml --validate=false
-                        kubectl apply -f servicelb.yaml --validate=false
+                        kubectl apply -f deployment.yaml --validate=false
+                        kubectl apply -f service.yaml --validate=false
                     '''
                 }
             }
