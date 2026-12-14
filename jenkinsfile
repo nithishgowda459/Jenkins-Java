@@ -118,8 +118,6 @@ pipeline {
                         aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER --kubeconfig /var/lib/jenkins/.kube/config
                         export KUBECONFIG=/var/lib/jenkins/.kube/config
                         
-                        echo "Checking YAML files..."
-                        find . -type f \( -name "*.yaml" -o -name "*.yml" \) 
                         echo "Applying Kubernetes manifests..."
                         kubectl apply -f deployment.yaml --validate=false
                         kubectl apply -f service.yaml --validate=false
