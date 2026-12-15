@@ -1,46 +1,45 @@
 pipeline {
     agent any
 
-    environment {
-        GIT_REPO = 'https://github.com/nithishgowda459/Jenkinsandjava.git'
-        AWS_REGION = 'ap-south-1'
-        ECR_REPO_NAME = 'java-jenkins'
-        ECR_PUBLIC_REPO_URI = 'public.ecr.aws/u9k2w8s2/java-jenkins'
-        IMAGE_TAG = 'latest'
-        AWS_ACCOUNT_ID = '757211052281'
-        IMAGE_URI = "${ECR_PUBLIC_REPO_URI}:${IMAGE_TAG}"
-        EKS_CLUSTER = 'ng-eks-cluster'
-    }
+environment {
+    GIT_REPO = 'https://github.com/nithishgowda459/java-jenkinsjob.git'
+    AWS_REGION = 'ap-south-1'
+    ECR_REPO_NAME = 'java-jenkins'
+    ECR_PUBLIC_REPO_URI = 'public.ecr.aws/u9k2w8s2/java-jenkins'
+    IMAGE_TAG = 'latest'
+    AWS_ACCOUNT_ID = '757211052281'
+    IMAGE_URI = "${ECR_PUBLIC_REPO_URI}:${IMAGE_TAG}"
+    EKS_CLUSTER = 'ng-eks-cluster'
+
+    AWS_ACCESS_KEY_ID = credentials('aws-access-key')
+    AWS_SECRET_ACCESS_KEY = credentials('aws-secret-access-key')
+}
 
     stages {
-        stage('Check AWS CLI') {
+        stage('Install AWS CLI') {
             steps {
-                sh '''
-                    echo "Checking AWS CLI..."
-                    aws --version
-                '''
+                script {
+                    sh '''
+                        set -e
+                        echo "Installing AWS CLI..."
+                        sudo apt update && sudo apt install -y unzip curl
+
+                        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+                        rm -rf aws
+                        unzip -q awscliv2.zip
+                        sudo ./aws/install --update
+                        aws --version
+                    '''
+                }
             }
-         }
-             stage('Configure AWS Credentials') {
-    steps {
-        script {
-            sh '''
-            echo "Setting up AWS credentials for Jenkins..."
-            mkdir -p /var/lib/jenkins/.aws
-            echo "[default]" > /var/lib/jenkins/.aws/credentials
-            echo "aws_access_key_id=AKIA3ATKLXD476STWSY7" >> /var/lib/jenkins/.aws/credentials
-            echo "aws_secret_access_key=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" >> /var/lib/jenkins/.aws/credentials
-            chown -R jenkins:jenkins /var/lib/jenkins/.aws
-            '''
         }
-    }
-}  
+
         stage('Clone Repository') {
             steps {
                 git url: "${GIT_REPO}", branch: 'main'
             }
         }
-		
+
         stage('Build') {
             steps {
                 script {
@@ -51,19 +50,19 @@ pipeline {
                 }
             }
         }
-
-		stage('SonarQube Analysis') {
+        
+        stage('SonarQube Analysis') {
             steps {
                 withSonarQubeEnv('sonarqube') {
                     sh '''
                         mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
                           -Dsonar.organization=nithishgowda459 \
-                          -Dsonar.projectKey=nithishgowda459_Jenkins-Java \
+                          -Dsonar.projectKey=nithishgowda459_java-jenkinsjob \
                           -Denforcer.skip=true
                     '''
-                }
-            }
-        }	
+                }     
+            }           
+        }
 
         stage('Login to AWS ECR') {
             steps {
@@ -81,12 +80,11 @@ pipeline {
                 script {
                     sh '''
                         echo "Building Docker image..."
-                        docker build --network=host -t ${IMAGE_URI} .
+                        docker build -t ${IMAGE_URI} .
                     '''
                 }
             }
         }
-        
         stage('Trivy Scan') {
             steps {
                 sh '''
@@ -107,26 +105,39 @@ pipeline {
                 }
             }
         }
-
         stage('Deploy to EKS') {
             steps {
                 script {
                     sh '''
-                    
+                        set -e
+
+                        echo "Checking Kubernetes manifests..."
+
+                        ls -l deployment.yaml service.yaml
+
                         echo "Updating kubeconfig..."
+
                         mkdir -p /var/lib/jenkins/.kube
-                        aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER --kubeconfig /var/lib/jenkins/.kube/config
+
+                        aws eks update-kubeconfig \
+                            --region $AWS_REGION \
+                            --name $EKS_CLUSTER \
+                            --kubeconfig /var/lib/jenkins/.kube/config
+
                         export KUBECONFIG=/var/lib/jenkins/.kube/config
-                        
-                        echo "Applying Kubernetes manifests..."
-                        kubectl apply -f deployment.yaml --validate=false
-                        kubectl apply -f service.yaml --validate=false
+
+                        echo "Deploying application..."
+
+                        kubectl apply -f deployment.yaml
+                        kubectl apply -f service.yaml
+
+                        echo "Deployment completed!"
                     '''
                 }
             }
         }
     }
-
+    
     post {
         success {
             echo "Docker image pushed to ECR successfully and deployed."
