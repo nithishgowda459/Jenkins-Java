@@ -33,7 +33,20 @@ environment {
                 }
             }
         }
+        stage('Check Repository') {
+            steps {
+                sh '''
+                    echo "Current workspace:"
+                    pwd
 
+                    echo "Files in workspace:"
+                    ls -la
+
+                    echo "Finding Kubernetes files:"
+                    find . -name "deployment.yaml" -o -name "service.yaml"
+                '''
+            }
+        }
         stage('Clone Repository') {
             steps {
                 git url: "${GIT_REPO}", branch: 'main'
