@@ -141,8 +141,8 @@ environment {
 
                         echo "Deploying application..."
 
-                        kubectl apply -f deployment.yaml
-                        kubectl apply -f service.yaml
+                        kubectl apply -f deploymentjava.yaml
+                        kubectl apply -f servicelb.yaml
 
                         echo "Deployment completed!"
                     '''
